@@ -64,7 +64,9 @@ public final class ClientScenario {
 
     public static void tick(Minecraft client) throws Exception {
         if (start == 0) start = System.nanoTime();
-        if (System.nanoTime() - start > 120_000_000_000L) throw new AssertionError("Timeout at " + step);
+        if (System.nanoTime() - start > 120_000_000_000L) {
+            throw new AssertionError("Timeout at " + step + ", captured frames: " + FrameProbe.observations);
+        }
         Screen screen = ClientView.screen(client);
         boolean terrain = screen instanceof LevelLoadingScreen;
         boolean ready = client.player != null && client.level != null && screen == null;
@@ -91,18 +93,14 @@ public final class ClientScenario {
                 shortLoad.onClose();
             }
             case SINGLE -> {
-                if (readyTicks < 12) return;
-                if (!FrameProbe.observations.containsAll(Set.of("single-loading", "single-world"))) {
-                    throw new AssertionError("Single-frame transition was not observed");
-                }
+                // Vulkan may complete readbacks after several catch-up ticks, especially on a software device.
+                if (readyTicks < 12 || !FrameProbe.observations.containsAll(Set.of("single-loading", "single-world"))) return;
                 next(Step.NETHER);
                 client.getConnection().sendCommand("execute in minecraft:the_nether run tp @s 0 135 0");
             }
             case NETHER -> {
                 if (readyTicks < 40 || client.level.dimension() != Level.NETHER) return;
-                if (!FrameProbe.observations.containsAll(Set.of("enter-first", "leave-first", "leave-endpoint"))) {
-                    throw new AssertionError("Missing framebuffer captures " + FrameProbe.observations);
-                }
+                if (!FrameProbe.observations.containsAll(Set.of("enter-first", "leave-first", "leave-endpoint"))) return;
                 next(Step.RAPID);
                 // Back-to-back on the server. The client handles both without waiting for either fade.
                 var server = client.getSingleplayerServer();
