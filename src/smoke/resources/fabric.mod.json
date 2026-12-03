@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "swc_smoke",
+  "version": "1.0.0",
+  "name": "Smooth World Change integration test driver",
+  "environment": "client",
+  "mixins": ["swc-smoke.mixins.json"],
+  "depends": {"smoothworldchange": "*"}
+}

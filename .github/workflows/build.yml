@@ -1,0 +1,51 @@
+name: Build and test client mods
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  client:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        minecraft: ['26.1', '26.1.1', '26.1.2', '26.2', '26.3']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install graphics drivers
+        run: sudo apt-get install -y xvfb xauth libgl1-mesa-dri mesa-vulkan-drivers
+      - name: Build and run the packaged jar
+        env:
+          MINECRAFT: ${{ matrix.minecraft }}
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          ALSOFT_DRIVERS: 'null'
+        run: |
+          if [[ "$MINECRAFT" == 26.1.* ]]; then
+            ./gradlew -Pminecraft_version=26.1 jar
+            ./gradlew -Pminecraft_version="$MINECRAFT" \
+              -PsmokeModJar=build/26.1/libs/smooth-world-change-1.0.0+mc26.1.jar build smokeClient
+          else
+            ./gradlew -Pminecraft_version="$MINECRAFT" build smokeClient
+          fi
+      - name: Upload installable jar
+        if: "!startsWith(matrix.minecraft, '26.1.')"
+        uses: actions/upload-artifact@v4
+        with:
+          name: smooth-world-change-mc${{ matrix.minecraft }}
+          path: build/${{ matrix.minecraft }}/libs/*.jar
+      - name: Upload test results and frames
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-mc${{ matrix.minecraft }}
+          path: |
+            build/${{ matrix.minecraft }}/test-results/test/*.xml
+            build/${{ matrix.minecraft }}/smoke-client/swc-results/
+            build/${{ matrix.minecraft }}/smoke-client/logs/latest.log
+            build/${{ matrix.minecraft }}/smoke-client/crash-reports/

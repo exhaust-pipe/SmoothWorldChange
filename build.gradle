@@ -1,0 +1,101 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.19.7'
+}
+
+def game = providers.gradleProperty('minecraft_version').get()
+def rendererByGame = ['26.1': '26.1', '26.1.1': '26.1', '26.1.2': '26.1', '26.2': '26.2', '26.3': '26.3']
+def renderer = rendererByGame[game]
+if (renderer == null) throw new GradleException("Unsupported Minecraft release ${game}")
+
+group = 'io.github.exhaustpipe'
+version = "${mod_version}+mc${renderer}"
+layout.buildDirectory = layout.projectDirectory.dir("build/${game}")
+
+loom {
+    clientOnlyMinecraftJar()
+}
+
+// Register the mod's shader pack on an otherwise plain Fabric Loader installation.
+def resourceModules = [
+    '26.1': ['2.0.3+ece0632347', '2.0.9+d871b99e47'],
+    '26.2': ['2.0.4+ece063239e', '2.0.13+9edec1269e'],
+    '26.3': ['2.1.0+83db0abb5d', '3.1.2+5d24f3835d']
+][renderer]
+
+dependencies {
+    include implementation("net.fabricmc.fabric-api:fabric-api-base:${resourceModules[0]}")
+    include implementation("net.fabricmc.fabric-api:fabric-resource-loader-v1:${resourceModules[1]}")
+    minecraft "com.mojang:minecraft:${game}"
+    implementation 'net.fabricmc:fabric-loader:0.20.1'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.13.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.13.4'
+}
+
+repositories { mavenCentral() }
+
+def gui = renderer == '26.1' ? 'gui-26.1' : 'gui-26.2+'
+def gpu = renderer == '26.3' ? 'renderpearl' : 'blaze3d'
+sourceSets.main.java.srcDirs("src/${gui}/java", "src/${gpu}/java")
+sourceSets.main.resources.srcDir("src/${gpu}/resources")
+
+def supported = rendererByGame.findAll { it.value == renderer }.keySet()
+processResources {
+    inputs.property('modVersion', project.version)
+    inputs.property('supported', supported.join(','))
+    filesMatching('fabric.mod.json') {
+        expand(modVersion: project.version)
+        filter { it.replace('"@minecraft@"', groovy.json.JsonOutput.toJson(supported.toList())) }
+    }
+}
+
+java { toolchain.languageVersion = JavaLanguageVersion.of(25) }
+tasks.withType(JavaCompile).configureEach { options.release = 25 }
+test { useJUnitPlatform() }
+jar { from 'LICENSE' }
+
+// The smoke driver is a separate development-only mod. Run it against the packaged client jar.
+sourceSets {
+    smoke {
+        compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
+        runtimeClasspath += output + compileClasspath
+    }
+}
+
+tasks.register('smokeJar', Jar) {
+    archiveBaseName = 'swc-smoke-driver'
+    destinationDirectory = layout.buildDirectory.dir('smoke')
+    from sourceSets.smoke.output
+}
+
+tasks.register('smokeClient', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+    group = 'verification'
+    description = 'Launch the packaged mod in a real client and exercise world transitions.'
+    def packagedJar = providers.gradleProperty('smokeModJar')
+    if (packagedJar.isPresent()) mods.setFrom(layout.projectDirectory.file(packagedJar.get()))
+    mods.from(tasks.named('smokeJar'))
+    runDir = layout.buildDirectory.dir('smoke-client')
+    jvmArgs.addAll('-Xmx2G', '-XX:ActiveProcessorCount=3', '--enable-native-access=ALL-UNNAMED')
+    programArgs.addAll('--username', 'Player', '--accessToken', '0', '--version', game,
+            '--uuid', 'b50ad385829d3141a2167e7d7539ba7f', '--width', '400', '--height', '280')
+    doFirst {
+        def dir = runDir.get().asFile
+        dir.mkdirs()
+        def results = new File(dir, 'swc-results')
+        ['PASS.txt', 'enter-first.png', 'enter-blend.png', 'enter-endpoint.png',
+         'leave-first.png', 'leave-blend.png', 'leave-endpoint.png'].each { new File(results, it).delete() }
+        new File(dir, 'options.txt').text = '''onboardAccessibility:false
+pauseOnLostFocus:false
+renderDistance:2
+simulationDistance:5
+enableVsync:false
+guiScale:1
+soundCategory_master:0.0
+tutorialStep:none
+'''
+    }
+    doLast {
+        if (!new File(runDir.get().asFile, 'swc-results/PASS.txt').isFile()) {
+            throw new GradleException('The client exited before completing the smoke scenario')
+        }
+    }
+}

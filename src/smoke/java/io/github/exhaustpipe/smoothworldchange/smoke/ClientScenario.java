@@ -1,0 +1,183 @@
+package io.github.exhaustpipe.smoothworldchange.smoke;
+
+import io.github.exhaustpipe.smoothworldchange.ClientView;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.ConnectScreen;
+import net.minecraft.client.gui.screens.DeathScreen;
+import net.minecraft.client.gui.screens.DisconnectedScreen;
+import net.minecraft.client.gui.screens.LevelLoadingScreen;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.multiplayer.resolver.ServerAddress;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.CommonComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelSettings;
+import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
+
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import net.minecraft.client.multiplayer.LevelLoadTracker;
+import net.minecraft.resources.ResourceKey;
+
+/** Only installed in a disposable profile. Every dimension change goes through a vanilla server packet. */
+public final class ClientScenario {
+    private enum Step { START, OVERWORLD, SINGLE, NETHER, RAPID, DEATH, RESPAWN, DISCONNECT, MENU, CANCEL, CANCELLED, ERROR, DONE }
+    private static Step step = Step.START;
+    private static long start;
+    private static int readyTicks;
+    private static LocalPlayer beforeDeath;
+    private static ServerSocket listener;
+    private static Screen parent;
+    private static int terrainEntries;
+    private static boolean wasTerrain;
+
+    private static final List<ResourceKey<Level>> rapidDestinations = new ArrayList<>();
+
+    public static void receivedRespawn(ResourceKey<Level> destination) {
+        if (step == Step.RAPID) rapidDestinations.add(destination);
+    }
+
+    static boolean singleFrame() { return step == Step.SINGLE; }
+    static boolean cancelled() { return step == Step.CANCELLED; }
+    static boolean errorScreen() { return step == Step.ERROR || step == Step.DONE; }
+    static boolean probingNether() { return step == Step.NETHER; }
+
+    private static void next(Step value) {
+        System.out.println("SWC_STEP " + value);
+        step = value;
+        readyTicks = 0;
+        start = System.nanoTime();
+    }
+
+    public static void tick(Minecraft client) throws Exception {
+        if (start == 0) start = System.nanoTime();
+        if (System.nanoTime() - start > 120_000_000_000L) throw new AssertionError("Timeout at " + step);
+        Screen screen = ClientView.screen(client);
+        boolean terrain = screen instanceof LevelLoadingScreen;
+        boolean ready = client.player != null && client.level != null && screen == null;
+        readyTicks = ready ? readyTicks + 1 : 0;
+        if (terrain && !wasTerrain) terrainEntries++;
+        wasTerrain = terrain;
+        switch (step) {
+            case START -> {
+                if (!(screen instanceof TitleScreen) || !client.isGameLoadFinished()) return;
+                next(Step.OVERWORLD);
+                FrameProbe.start();
+                var settings = new LevelSettings("Smooth World Change test", GameType.CREATIVE,
+                        LevelSettings.DifficultySettings.DEFAULT, true, WorldDataConfiguration.DEFAULT);
+                client.createWorldOpenFlows().createFreshLevel("swc-" + java.util.UUID.randomUUID(), settings,
+                        new WorldOptions(42L, false, false), registries -> registries.lookupOrThrow(Registries.WORLD_PRESET)
+                                .getOrThrow(WorldPresets.FLAT).value().createWorldDimensions(), screen);
+            }
+            case OVERWORLD -> {
+                if (readyTicks < 30 || client.level.dimension() != Level.OVERWORLD) return;
+                next(Step.SINGLE);
+                // Deterministic fast path alongside the packet-driven cases: exactly one presented loading frame.
+                var shortLoad = new LevelLoadingScreen(new LevelLoadTracker(), LevelLoadingScreen.Reason.OTHER);
+                client.setScreenAndShow(shortLoad);
+                shortLoad.onClose();
+            }
+            case SINGLE -> {
+                if (readyTicks < 12) return;
+                if (!FrameProbe.observations.containsAll(Set.of("single-loading", "single-world"))) {
+                    throw new AssertionError("Single-frame transition was not observed");
+                }
+                next(Step.NETHER);
+                client.getConnection().sendCommand("execute in minecraft:the_nether run tp @s 0 135 0");
+            }
+            case NETHER -> {
+                if (readyTicks < 40 || client.level.dimension() != Level.NETHER) return;
+                if (!FrameProbe.observations.containsAll(Set.of("enter-first", "leave-first", "leave-endpoint"))) {
+                    throw new AssertionError("Missing framebuffer captures " + FrameProbe.observations);
+                }
+                next(Step.RAPID);
+                // Back-to-back on the server. The client handles both without waiting for either fade.
+                var server = client.getSingleplayerServer();
+                server.execute(() -> {
+                    var source = server.createCommandSourceStack();
+                    server.getCommands().performPrefixedCommand(source, "execute as @a in minecraft:the_end run tp @s 0 135 0");
+                    server.getCommands().performPrefixedCommand(source, "execute as @a in minecraft:overworld run tp @s 0 85 0");
+                });
+            }
+            case RAPID -> {
+                if (readyTicks < 20 || client.level.dimension() != Level.OVERWORLD) return;
+                if (!rapidDestinations.equals(List.of(Level.END, Level.OVERWORLD))) {
+                    throw new AssertionError("Unexpected rapid respawn packets: " + rapidDestinations);
+                }
+                next(Step.DEATH);
+                beforeDeath = client.player;
+                client.getConnection().sendCommand("kill @s");
+            }
+            case DEATH -> {
+                if (!(screen instanceof DeathScreen)) return;
+                next(Step.RESPAWN);
+                client.player.respawn();
+            }
+            case RESPAWN -> {
+                if (readyTicks < 15 || client.player == beforeDeath || client.level.dimension() != Level.OVERWORLD) return;
+                next(Step.DISCONNECT);
+                client.getConnection().sendCommand("execute in minecraft:the_nether run tp @s 0 135 0");
+            }
+            case DISCONNECT -> {
+                if (!terrain && (client.level == null || client.level.dimension() != Level.NETHER)) return;
+                next(Step.MENU);
+                client.disconnectFromWorld(Component.literal("Smoke test"));
+            }
+            case MENU -> {
+                if (!(screen instanceof TitleScreen)) return;
+                parent = screen;
+                // A loopback endpoint accepts TCP but never completes a login, so Cancel is exercised deterministically.
+                listener = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));
+                next(Step.CANCEL);
+                connect(client, listener.getLocalPort());
+            }
+            case CANCEL -> {
+                if (!(screen instanceof ConnectScreen)) return;
+                var cancel = screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
+                        .filter(button -> button.getMessage().equals(CommonComponents.GUI_CANCEL)).findFirst().orElseThrow();
+                cancel.onPress(new KeyEvent(257, 0, 0));
+                if (ClientView.screen(client) != parent) throw new AssertionError("Cancel did not restore the menu");
+                next(Step.CANCELLED);
+            }
+            case CANCELLED -> {
+                if (!FrameProbe.observations.contains("cancel-menu")) return;
+                int closedPort = listener.getLocalPort();
+                listener.close();
+                next(Step.ERROR);
+                connect(client, closedPort);
+            }
+            case ERROR -> {
+                if (!(screen instanceof DisconnectedScreen)) return;
+                next(Step.DONE);
+            }
+            case DONE -> {
+                if (!(screen instanceof DisconnectedScreen)) throw new AssertionError("Disconnect screen was replaced");
+                if (!FrameProbe.observations.contains("error-screen")) return;
+                Files.createDirectories(FrameProbe.OUTPUT);
+                Files.writeString(FrameProbe.OUTPUT.resolve("PASS.txt"),
+                        "PASS integrated world, one-frame load, Nether, rapid End/Overworld packets, death/respawn, disconnect, cancel, connection failure\n"
+                                + "Terrain screens observed at tick boundaries: " + terrainEntries + "\nFramebuffer observations: " + FrameProbe.observations + "\n");
+                client.stop();
+            }
+        }
+    }
+
+    private static void connect(Minecraft client, int port) {
+        String address = "127.0.0.1:" + port;
+        var server = new ServerData("Smoke test", address, ServerData.Type.OTHER);
+        ConnectScreen.startConnecting(parent, client, ServerAddress.parseString(address), server, false, null);
+    }
+}
