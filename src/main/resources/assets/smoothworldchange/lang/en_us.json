@@ -1,0 +1,9 @@
+{
+  "options.smoothworldchange.title": "Smooth World Change",
+  "options.smoothworldchange.blackEnabled": "Fade through black on direct world changes",
+  "options.smoothworldchange.loadingFadeMs": "Loading screen fade",
+  "options.smoothworldchange.loadingHoldMs": "Short loading screen hold",
+  "options.smoothworldchange.blackOutMs": "Direct change: fade to black",
+  "options.smoothworldchange.blackInMs": "Direct change: fade from black",
+  "options.smoothworldchange.milliseconds": "%s ms"
+}

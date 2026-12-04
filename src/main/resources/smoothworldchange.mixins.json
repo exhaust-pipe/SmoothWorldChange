@@ -2,6 +2,6 @@
   "required": true,
   "package": "io.github.exhaustpipe.smoothworldchange.mixin",
   "compatibilityLevel": "JAVA_25",
-  "client": ["GameRendererMixin", "ScreenMixin", "LoadingScreenAccess", "FrameMixin", "PipelineMixin"],
+  "client": ["AccessibilityMixin", "GameRendererMixin", "ScreenMixin", "LoadingScreenAccess", "FrameMixin", "PipelineMixin"],
   "injectors": {"defaultRequire": 1}
 }

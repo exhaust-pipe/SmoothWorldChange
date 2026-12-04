@@ -1,0 +1,9 @@
+{
+  "options.smoothworldchange.title": "平滑世界切换",
+  "options.smoothworldchange.blackEnabled": "直接切换世界时淡入淡出黑屏",
+  "options.smoothworldchange.loadingFadeMs": "加载界面渐变时长",
+  "options.smoothworldchange.loadingHoldMs": "短加载防闪等待",
+  "options.smoothworldchange.blackOutMs": "直接切换时淡至黑屏",
+  "options.smoothworldchange.blackInMs": "直接切换时从黑屏淡出",
+  "options.smoothworldchange.milliseconds": "%s 毫秒"
+}

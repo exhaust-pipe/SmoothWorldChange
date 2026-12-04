@@ -37,6 +37,7 @@ public final class FrameProbe {
             extractedAt = System.nanoTime();
             if (terrain != lastTerrain) changedAt = extractedAt;
         }
+        DirectProbe.mark(gui, screen);
         gui.nextStratum();
         gui.fill(0, 0, 16, 16, ClientScenario.dialogClosed() ? 0xff00ff00 : menu ? 0xffff9900 : terrain ? 0xff0000ff : 0xffff0000);
         gui.fill(0, gui.guiHeight() - 16, 16, gui.guiHeight(), terrain ? 0xffffff00 : 0xff00ff00);
@@ -51,6 +52,7 @@ public final class FrameProbe {
         var screen = ClientView.screen(client);
         boolean terrain = screen instanceof LevelLoadingScreen;
         DialogProbe.sample(client, screen);
+        DirectProbe.sample(client, screen);
         if (ClientScenario.singleFrame()) {
             checkFirstFrame(client, terrain ? "single-loading" : "single-world", 0xff0000);
         } else if (ClientScenario.cancelled() && screen instanceof TitleScreen) {
@@ -69,7 +71,7 @@ public final class FrameProbe {
         long elapsed = extractedAt - changedAt;
         if (elapsed > 800_000_000L && observations.contains(label + "-endpoint")) return;
         long fading = elapsed - (terrain ? 80_000_000L : 0);
-        boolean middleFrame = fading > 65_000_000L && fading < 155_000_000L;
+        boolean middleFrame = fading > 105_000_000L && fading < 330_000_000L;
         Screenshot.takeScreenshot(ClientView.target(client), image -> {
             try (image) {
                 int top = image.getPixel(5, 5);

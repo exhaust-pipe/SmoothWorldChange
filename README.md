@@ -1,32 +1,45 @@
 # Smooth World Change
 
-Minecraft Java 客户端模组。进入存档、加入服务器或跨维度时，旧画面逐渐让出原版加载界面。地形就绪后，加载界面再淡入目标世界。资源包提供的下界、末地和进度界面仍由游戏自己绘制。
+Minecraft Java 纯客户端 Fabric 模组。在进入存档、加入服务器或跨维度时，从上一帧平滑过渡到原版加载界面，再淡入目标世界。服务器在切换后立即打开原版 Dialog 时，背景会在窗口打开期间完成渐变，文字、按钮和输入框始终可以使用。
 
 ## 安装
 
-用 Fabric Installer 为对应的游戏实例安装 **Fabric Loader 0.20.1**，启动器使用 **Java 25**。从构建产物中选下表的一份 JAR，放入该实例的 `mods/` 目录并重启客户端。服务端可以保持原版。JAR 已内置所用的 Fabric 资源加载模块，可直接装在只有 Loader 的实例上。[Fabric 安装器](https://fabricmc.net/use/installer/)
+在启动器里为对应实例安装 **Fabric Loader 0.20.1**，使用 **Java 25**。从构建记录的 **Artifacts** 下载下表对应的压缩包，将里面的 JAR 放入实例的 `mods/`，重启客户端。服务端可以保持原版。发行包已内置所需的 Fabric 资源加载模块。[Fabric 安装器](https://fabricmc.net/use/installer/) · [GitHub Actions 下载](https://github.com/exhaust-pipe/SmoothWorldChange/actions/workflows/build.yml)
 
-| Minecraft Java 正式版 | 安装文件 | 本次实测渲染后端 |
-| --- | --- | --- |
-| 26.1、26.1.1、26.1.2 | `smooth-world-change-1.0.0+mc26.1.jar` | OpenGL |
-| 26.2 | `smooth-world-change-1.0.0+mc26.2.jar` | OpenGL、Vulkan |
-| 26.3 | `smooth-world-change-1.0.0+mc26.3.jar` | Vulkan |
+| Minecraft Java 正式版 | 安装文件 |
+| --- | --- |
+| 26.1、26.1.1、26.1.2 | `smooth-world-change-1.1.0+mc26.1.jar` |
+| 26.2 | `smooth-world-change-1.1.0+mc26.2.jar` |
+| 26.3 | `smooth-world-change-1.1.0+mc26.3.jar` |
 
-在成功的构建记录底部展开 **Artifacts**，下载对应的 `smooth-world-change-mc…` 压缩包并解压出 JAR。[GitHub Actions 构建](https://github.com/exhaust-pipe/SmoothWorldChange/actions/workflows/build.yml)
+这五个版本是 26.1 至 26.3 范围内的正式版。26.2 移动了屏幕和主渲染目标接口，26.3 将底层 GPU 接口迁至 RenderPearl。26.1 的两个补丁使用同一份 26.1 安装包。[Mojang 官方版本清单](https://piston-meta.mojang.com/mc/game/version_manifest_v2.json)
 
-以上是截至 2026-12-03，26.1 至 26.3 范围内的全部正式版本。26.2 移动了屏幕与主渲染目标接口，26.3 将 GPU 接口迁至 RenderPearl。安装包据此分成三个系列，元数据逐个列出接受的游戏版本。[Mojang 官方版本清单](https://piston-meta.mojang.com/mc/game/version_manifest_v2.json)
+## 玩家设置
 
-## 过渡如何工作
+打开 **选项 → 辅助功能设置**，滚动到 **平滑世界切换**。英文界面的入口是 **Options → Accessibility Settings → Smooth World Change**。游戏将修改保存到实例的 `config/smoothworldchange.properties`。也可在关闭游戏后编辑这个文件。
 
-模组在 GUI 提取阶段、主渲染目标被清空前，将上一张已绘制画面在 GPU 内复制一次。它把快照叠在实时画面上，在约 220 毫秒内平滑减小透明度。进入加载屏的前 80 毫秒保持旧画面，因此只显示一帧的加载屏不会闪出来。短时间内再次切换时，从当时屏幕上实际显示的混合画面接续。
+| 选项 | 默认值 | 范围 | 配置项 |
+| --- | --- | --- | --- |
+| 加载界面渐变时长，每次进入或离开各用一次 | 440 毫秒 | 0–2000 毫秒 | `loadingFadeMs` |
+| 短加载防闪等待，仅在进入加载界面时生效 | 80 毫秒 | 0–1000 毫秒 | `loadingHoldMs` |
+| 直接切换世界时经过黑屏 | 开 | 开 / 关 | `blackEnabled` |
+| 旧世界淡至黑屏 | 180 毫秒 | 0–2000 毫秒 | `blackOutMs` |
+| 从黑屏淡出至新世界 | 220 毫秒 | 0–2000 毫秒 | `blackInMs` |
 
-连接、读取世界、服务器重新配置和原版地形加载屏都会触发相应过渡。同维度死亡重生跟随游戏实际打开的地形加载屏，普通同维度传送保持原版表现。取消、连接失败、错误提示或资源重载界面接管时会立即清除残影。替换渲染目标或调整分辨率时会丢弃尺寸失效的快照。
+每段时长都可以单独设为 0。加载渐变为 0 时仍按防闪等待保留旧画面，将两者都设为 0 即为原版加载屏切换。关闭黑屏开关或将两段黑屏时长都设为 0，可直接显示无加载屏的目标世界。时长在下一次相应过渡生效。
 
-生产模组只挂接客户端渲染。网络收包、切屏、输入、游戏刻和区块加载继续由 Minecraft 调度。空闲帧不复制纹理，截图读回仅用于自动化测试。实际可见的中间帧数取决于客户端帧率。
+## 哪些切换能识别
+
+- 实际绘制了连接、读取世界、服务器重新配置或地形加载界面时，模组使用原版加载画面及其资源包纹理。防闪等待期间保留上一帧，即使原版只显示一帧地形加载屏也能平滑接续。连续切换从上一张已经合成的画面开始。
+- 相邻两张世界画面使用不同的 `ClientLevel`、两侧玩家属于各自的世界、来源玩家存活，并且中间没有绘制加载界面时，模组将旧帧快照渐隐到整帧纯黑，再揭示正在渲染的新世界。掉帧跨过中点时也会呈现一帧纯黑。整个过程只控制画面。
+- 普通同维度传送及同维度死亡重生会复用客户端世界对象。前者沿用原版画面，后者跟随游戏实际显示的地形加载屏。服务器插件若仅靠同维度坐标、区块或资源变化来模拟换世界，客户端无法据此区分普通传送，因此保持原版表现。
+- 原版 Dialog 覆盖地形加载屏或直接叠在世界上时，模组在背景与控件之间绘制渐变。关闭窗口时，如果原版临时恢复了已经就绪的同一张地形加载屏，会跳过这张过期画面的绘制。窗口的关闭动作、输入、错误提示和菜单仍由游戏处理。
+
+模组在原版清空主渲染目标前按需复制上一帧 GPU 纹理。它不会持有或重排数据包，也不会暂停游戏刻、区块加载或输入。连接取消、断开、错误界面、资源重载或渲染目标尺寸改变会清除现有过渡。实际可见的中间帧数取决于帧率。
 
 ## 构建与复验
 
-安装 JDK 25，在项目根目录执行以下命令。Windows 可使用 `gradlew.bat`。
+安装 JDK 25，在根目录执行以下命令。Windows 可使用 `gradlew.bat`。每个安装包位于 `build/<游戏版本>/libs/`。
 
 ```sh
 ./gradlew -Pminecraft_version=26.1 build
@@ -34,25 +47,27 @@ Minecraft Java 客户端模组。进入存档、加入服务器或跨维度时�
 ./gradlew -Pminecraft_version=26.3 build
 ```
 
-每个发行包位于 `build/<游戏版本>/libs/`。构建使用固定版本的 Gradle Wrapper 和 Fabric Loom。`build` 会运行六项单元测试，检查渐变曲线、首帧、极短加载、连续切换、取消以及渲染目标替换。
+`build` 运行状态机与配置测试。图形回归需要可用的桌面或 Xvfb 和 OpenGL / Vulkan 驱动。测试在独立实例中安装成品 JAR 和测试驱动，启动真实客户端和集成服务器。补丁版可指定 26.1 的同一份发行包。
 
 ```sh
-# 运行成品 JAR 与独立的测试模组，启动真实图形客户端和集成服务器
-./gradlew -Pminecraft_version=26.3 smokeClient
-
-# 用同一份 26.1 成品实际启动 26.1.2
+./gradlew -Pminecraft_version=26.2 smokeClient
 ./gradlew -Pminecraft_version=26.1 jar
 ./gradlew -Pminecraft_version=26.1.2 \
-  -PsmokeModJar=build/26.1/libs/smooth-world-change-1.0.0+mc26.1.jar smokeClient
+  -PsmokeModJar=build/26.1/libs/smooth-world-change-1.1.0+mc26.1.jar smokeClient
 ```
 
-图形测试需要桌面显示或 Xvfb，以及可用的 OpenGL 或 Vulkan 驱动。CI 覆盖五个正式版。每次运行在 `build/<游戏版本>/smoke-client/` 中创建独立测试存档，测试结束后自动退出。成功标记、取样图像在 `swc-results/`，客户端日志在 `logs/latest.log`。测试驱动不会被打入发行 JAR。
+CI 分别启动五个正式版。每个任务会上传单元测试报告、客户端日志和 `swc-results/` 下的截图与完成标记。测试覆盖一帧加载、跨维度、快速往返、同维度传送、死亡重生、取消和断线，还通过游戏的辅助功能菜单操作开关和滑块，并检查磁盘配置。
 
-测试从标题画面创建世界，通过原版命令传送到下界，再连续传送到末地和主世界，并核对两个重生数据包的目的地。随后执行同维度死亡重生、切维度过程中断线、取消连接和连接失败。针对只显示一帧的情况，测试另行打开一次真实的原版地形加载屏并立即关闭。测试在上下两个角绘制不同颜色，从 GPU 读回首帧及中间帧，以检查画面方向、过渡和取消后的恢复。
+Dialog 回归由原版服务端在同一任务中依次发送跨维度传送和 `/dialog show`。测试从 GPU 读回首帧、窗口持续打开时的背景以及关闭后的画面，并向窗口输入字符。直接切换回归同样使用真实服务端传送和重生包，由独立测试驱动省去这一次地形屏的展示，以稳定重现无加载屏条件。它检查旧帧、整帧纯黑、新世界、关闭开关后的首帧和同维度反例。原版服务端的常规跨维度传送会走地形加载屏路径。测试驱动独立于发行 JAR。
 
-五个正式版均在 Linux、Java 25 和 Mesa 软件渲染器上实际运行。26.1.1、26.1.2 安装了与 26.1 完全相同的 JAR。26.2 另用仅安装发行 JAR 的客户端，从多人游戏列表加入一份未加载 Fabric 的原版局域网世界，完成主世界、下界往返。客户端 F3 同时显示 `vanilla` 服务端、`llvmpipe` 和 `OpenGL 4.5 (Core Profile)`。独立的 26.2 Vulkan 运行也完成了上面的完整测试。录像截取自原版局域网实测。[F3 截图](docs/verification/26.2-lan-f3.png) · [下界返回主世界的 4 秒录像](docs/verification/26.2-lan-return.mp4)
+26.2 另用仅安装发行模组的客户端加入未装 Fabric 的原版局域网主机。在主机同一函数中传送玩家并打开带输入框的 Dialog，客机保留窗口、输入文字后关闭。F3 显示原版服务端和 Mesa llvmpipe 的 OpenGL 4.5 后端。[局域网 Dialog 录像](docs/verification/26.2-lan-dialog.mp4) · [窗口输入截图](docs/verification/26.2-lan-dialog-input.png) · [客机 F3](docs/verification/26.2-lan-dialog-f3.png)
 
-手动验证时，可在允许指令的单人存档中执行 `/execute in minecraft:the_nether run tp @s 0 135 0`，观察旧世界、原版下界加载纹理和新世界的衔接。返回主世界可使用 `/execute in minecraft:overworld run tp @s 0 85 0`。也可从多人游戏列表连接服务器，在连接过程中点击取消，检查是否立即回到列表。
+在允许命令的存档中，可把以下两行放入同一原版数据包函数来复验。进入目标世界后保留窗口一秒以上，在输入框打字，再关闭观察背景。
+
+```mcfunction
+execute as @a in minecraft:the_nether run tp @s 0 135 0
+dialog show @a {type:"minecraft:notice",title:"Welcome",pause:false,inputs:[{type:"minecraft:text",key:"message",label:"Message"}]}
+```
 
 ## 许可
 

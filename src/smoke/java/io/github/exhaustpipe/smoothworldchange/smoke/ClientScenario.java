@@ -1,6 +1,8 @@
 package io.github.exhaustpipe.smoothworldchange.smoke;
 
 import io.github.exhaustpipe.smoothworldchange.ClientView;
+import io.github.exhaustpipe.smoothworldchange.smoke.mixin.RenderFrameAccess;
+import net.minecraft.client.gui.screens.dialog.DialogScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.ConnectScreen;
@@ -34,7 +36,7 @@ import net.minecraft.resources.ResourceKey;
 
 /** Only installed in a disposable profile. Every dimension change goes through a vanilla server packet. */
 public final class ClientScenario {
-    private enum Step { START, OVERWORLD, SINGLE, NETHER, DIALOG, DIALOG_CLOSED, RAPID, DEATH, RESPAWN, DISCONNECT, MENU, CANCEL, CANCELLED, ERROR, DONE }
+    private enum Step { START, OVERWORLD, SINGLE, NETHER, DIALOG, DIALOG_CLOSED, RAPID, DIRECT, TELEPORT, DISABLED, DEATH, RESPAWN, IMMEDIATE_RESPAWN, DISCONNECT, MENU, CANCEL, CANCELLED, ERROR, DONE }
     private static Step step = Step.START;
     private static long start;
     private static int readyTicks;
@@ -50,6 +52,16 @@ public final class ClientScenario {
         if (step == Step.RAPID) rapidDestinations.add(destination);
     }
 
+    public static boolean omitTerrainPresentation() {
+        return step == Step.DIRECT || step == Step.DISABLED || step == Step.IMMEDIATE_RESPAWN;
+    }
+
+    static boolean immediatelyRespawned(Minecraft client) {
+        return step == Step.IMMEDIATE_RESPAWN && client.player != beforeDeath;
+    }
+    static boolean direct() { return step == Step.DIRECT; }
+    static boolean disabled() { return step == Step.DISABLED; }
+    static boolean teleport() { return step == Step.TELEPORT; }
     static boolean dialogTest() { return step == Step.DIALOG; }
     static boolean dialogClosed() { return step == Step.DIALOG_CLOSED; }
     static boolean singleFrame() { return step == Step.SINGLE; }
@@ -112,14 +124,14 @@ public final class ClientScenario {
                 });
             }
             case DIALOG -> {
-                if (!(screen instanceof net.minecraft.client.gui.screens.dialog.DialogScreen<?> dialog)) return;
+                if (!(screen instanceof DialogScreen<?> dialog)) return;
                 DialogProbe.checkInput(dialog);
                 if (!FrameProbe.observations.containsAll(Set.of("dialog-first", "dialog-finished-open"))
                         || !client.getConnection().hasClientLoaded()) return;
                 next(Step.DIALOG_CLOSED);
                 dialog.onClose();
                 // Vanilla may restore the now-ready terrain screen until its next tick.
-                client.renderFrame(true);
+                ((RenderFrameAccess) client).swcSmoke$renderFrame(true);
             }
             case DIALOG_CLOSED -> {
                 if (readyTicks < 5 || !FrameProbe.observations.contains("dialog-closed")) return;
@@ -137,6 +149,25 @@ public final class ClientScenario {
                 if (!rapidDestinations.equals(List.of(Level.END, Level.OVERWORLD))) {
                     throw new AssertionError("Unexpected rapid respawn packets: " + rapidDestinations);
                 }
+                next(Step.DIRECT);
+                client.getConnection().sendCommand("execute in minecraft:the_nether run tp @s 0 135 0");
+            }
+            case DIRECT -> {
+                if (readyTicks < 25 || !client.getConnection().hasClientLoaded() || client.level.dimension() != Level.NETHER
+                        || !FrameProbe.observations.containsAll(Set.of("direct-old", "direct-black", "direct-new"))) return;
+                next(Step.TELEPORT);
+                client.getConnection().sendCommand("tp @s 32 135 0");
+            }
+            case TELEPORT -> {
+                if (!FrameProbe.observations.contains("same-world-teleport")) return;
+                SettingsProbe.setBlackEnabled(client, false);
+                next(Step.DISABLED);
+                client.getConnection().sendCommand("execute in minecraft:overworld run tp @s 0 85 0");
+            }
+            case DISABLED -> {
+                if (readyTicks < 20 || !client.getConnection().hasClientLoaded() || client.level.dimension() != Level.OVERWORLD
+                        || !FrameProbe.observations.contains("direct-disabled")) return;
+                SettingsProbe.setBlackEnabled(client, true);
                 next(Step.DEATH);
                 beforeDeath = client.player;
                 client.getConnection().sendCommand("kill @s");
@@ -147,7 +178,14 @@ public final class ClientScenario {
                 client.player.respawn();
             }
             case RESPAWN -> {
-                if (readyTicks < 15 || client.player == beforeDeath || client.level.dimension() != Level.OVERWORLD) return;
+                if (readyTicks < 15 || !client.getConnection().hasClientLoaded() || client.player == beforeDeath || client.level.dimension() != Level.OVERWORLD) return;
+                next(Step.IMMEDIATE_RESPAWN);
+                beforeDeath = client.player;
+                client.getConnection().sendCommand("gamerule minecraft:immediate_respawn true");
+                client.getConnection().sendCommand("kill @s");
+            }
+            case IMMEDIATE_RESPAWN -> {
+                if (!FrameProbe.observations.contains("same-world-respawn")) return;
                 next(Step.DISCONNECT);
                 client.getConnection().sendCommand("execute in minecraft:the_nether run tp @s 0 135 0");
             }
@@ -188,7 +226,7 @@ public final class ClientScenario {
                 if (!FrameProbe.observations.contains("error-screen")) return;
                 Files.createDirectories(FrameProbe.OUTPUT);
                 Files.writeString(FrameProbe.OUTPUT.resolve("PASS.txt"),
-                        "PASS integrated world, one-frame load, Nether, server dialog with text input and held-open background fade, rapid End/Overworld packets, death/respawn, disconnect, cancel, connection failure\n"
+                        "PASS integrated world, one-frame load, Nether, server dialog with text input and held-open background fade, simulated screenless dimension change with real respawn packet, pure black midpoint, ordinary teleport, Accessibility settings and toggle-off, rapid End/Overworld packets, death/respawn, disconnect, cancel, connection failure\n"
                                 + "Terrain screens observed at tick boundaries: " + terrainEntries + "\nFramebuffer observations: " + FrameProbe.observations + "\n");
                 client.stop();
             }

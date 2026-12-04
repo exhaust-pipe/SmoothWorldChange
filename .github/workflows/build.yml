@@ -28,8 +28,9 @@ jobs:
         run: |
           if [[ "$MINECRAFT" == 26.1.* ]]; then
             ./gradlew -Pminecraft_version=26.1 jar
+            base_jar=(build/26.1/libs/*.jar)
             ./gradlew -Pminecraft_version="$MINECRAFT" \
-              -PsmokeModJar=build/26.1/libs/smooth-world-change-1.0.0+mc26.1.jar build smokeClient
+              "-PsmokeModJar=${base_jar[0]}" build smokeClient
           else
             ./gradlew -Pminecraft_version="$MINECRAFT" build smokeClient
           fi

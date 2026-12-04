@@ -80,9 +80,8 @@ tasks.register('smokeClient', net.fabricmc.loom.task.prod.ClientProductionRunTas
     doFirst {
         def dir = runDir.get().asFile
         dir.mkdirs()
-        def results = new File(dir, 'swc-results')
-        ['PASS.txt', 'enter-first.png', 'enter-blend.png', 'enter-endpoint.png',
-         'leave-first.png', 'leave-blend.png', 'leave-endpoint.png'].each { new File(results, it).delete() }
+        project.delete(new File(dir, 'swc-results'))
+        project.delete(new File(dir, 'config/smoothworldchange.properties'))
         new File(dir, 'options.txt').text = '''onboardAccessibility:false
 pauseOnLostFocus:false
 renderDistance:2

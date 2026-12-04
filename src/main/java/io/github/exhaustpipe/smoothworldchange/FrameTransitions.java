@@ -12,6 +12,7 @@ import net.minecraft.client.gui.screens.multiplayer.ServerReconfigScreen;
 import net.minecraft.client.gui.screens.dialog.DialogScreen;
 import net.minecraft.client.gui.screens.dialog.WaitingForResponseScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
 import io.github.exhaustpipe.smoothworldchange.mixin.LoadingScreenAccess;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.Identifier;
@@ -28,6 +29,8 @@ public final class FrameTransitions {
     private static ClientLevel coveredLevel;
     private static boolean hasSnapshot;
     private static boolean reportedCopyFailure;
+    private static ClientLevel lastWorld;
+    private static LocalPlayer lastPlayer;
 
     private FrameTransitions() {}
 
@@ -45,9 +48,8 @@ public final class FrameTransitions {
         if (screen instanceof DialogScreen<?> dialog) parent = dialog.previousScreen();
         else if (screen instanceof WaitingForResponseScreen waiting) parent = waiting.previousScreen();
         else return;
-        if (parent != null && !(parent instanceof LevelLoadingScreen)) return;
 
-        coveredTerrain = (LevelLoadingScreen) parent;
+        coveredTerrain = parent instanceof LevelLoadingScreen terrain ? terrain : null;
         coveredLevel = coveredTerrain == null ? null : client.level;
         draw(graphics, Scene.WORLD);
         graphics.nextStratum();
@@ -81,7 +83,14 @@ public final class FrameTransitions {
 
         // GUI extraction runs before vanilla clears the main target, even in setScreenAndShow().
         // Identity also detects a resize or target replacement before that target has a valid frame.
-        if (FADE.advance(scene, now, attachment != null && attachment == lastAttachment)) {
+        // A position update or same-dimension respawn retains ClientLevel. A displayed loading screen
+        // clears this pair, so even a single forced terrain frame takes the regular loading path.
+        boolean replacedLiveWorld = scene == Scene.WORLD && lastWorld != null && lastWorld != client.level
+                && lastPlayer != null && lastPlayer.level() == lastWorld && !lastPlayer.isDeadOrDying()
+                && client.player != null && client.player.level() == client.level;
+        lastWorld = scene == Scene.WORLD ? client.level : null;
+        lastPlayer = scene == Scene.WORLD ? client.player : null;
+        if (FADE.advance(scene, now, attachment != null && attachment == lastAttachment, replacedLiveWorld, ClientOptions.SETTINGS)) {
             try {
                 client.getTextureManager().register(SNAPSHOT, new FrameTexture(target));
                 hasSnapshot = true;
@@ -89,6 +98,7 @@ public final class FrameTransitions {
                 // A renderer can replace its target during a device or window change. Let vanilla draw this frame.
                 if (hasSnapshot) client.getTextureManager().release(SNAPSHOT);
                 hasSnapshot = false;
+                FADE.cancel();
                 if (!reportedCopyFailure) {
                     LogUtils.getLogger().warn("Could not copy the world transition frame", failure);
                     reportedCopyFailure = true;
@@ -96,17 +106,20 @@ public final class FrameTransitions {
             }
         }
         lastAttachment = attachment;
-        int alpha = FADE.opacity(now);
-        if (!hasSnapshot) return;
-        if (alpha == 0) {
+        var layers = FADE.layers(now);
+        if (layers.snapshot() == 0 && hasSnapshot) {
             client.getTextureManager().release(SNAPSHOT);
             hasSnapshot = false;
-            return;
         }
-
-        graphics.nextStratum();
-        graphics.blit(SnapshotGpu.pipeline, SNAPSHOT, 0, 0, 0, 1,
-                graphics.guiWidth(), graphics.guiHeight(), 1, -1, 1, 1, (alpha << 24) | 0xffffff);
+        if (layers.snapshot() != 0 && hasSnapshot) {
+            graphics.nextStratum();
+            graphics.blit(SnapshotGpu.pipeline, SNAPSHOT, 0, 0, 0, 1,
+                    graphics.guiWidth(), graphics.guiHeight(), 1, -1, 1, 1, (layers.snapshot() << 24) | 0xffffff);
+        }
+        if (layers.black() != 0) {
+            graphics.nextStratum();
+            graphics.fill(0, 0, graphics.guiWidth(), graphics.guiHeight(), layers.black() << 24);
+        }
     }
 
     private static Scene scene(Minecraft client) {

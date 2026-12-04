@@ -3,7 +3,7 @@
   "id": "smoothworldchange",
   "version": "${modVersion}",
   "name": "Smooth World Change",
-  "description": "Crossfades the last displayed frame into and out of Minecraft's world loading screen.",
+  "description": "Smooths world transitions through the vanilla loading screen or a configurable fade to black.",
   "environment": "client",
   "license": "AGPL-3.0-only",
   "contact": {"sources": "https://github.com/exhaust-pipe/SmoothWorldChange"},
