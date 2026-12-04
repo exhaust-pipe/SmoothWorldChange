@@ -30,6 +30,7 @@ public final class FrameProbe {
     public static void draw(GuiGraphicsExtractor gui) {
         if (!enabled) return;
         var screen = ClientView.screen(Minecraft.getInstance());
+        if (screen instanceof net.minecraft.client.gui.screens.dialog.DialogScreen<?>) return;
         boolean terrain = screen instanceof LevelLoadingScreen;
         boolean menu = screen instanceof TitleScreen || screen instanceof DisconnectedScreen;
         if (ClientScenario.probingNether()) {
@@ -37,7 +38,7 @@ public final class FrameProbe {
             if (terrain != lastTerrain) changedAt = extractedAt;
         }
         gui.nextStratum();
-        gui.fill(0, 0, 16, 16, menu ? 0xffff9900 : terrain ? 0xff0000ff : 0xffff0000);
+        gui.fill(0, 0, 16, 16, ClientScenario.dialogClosed() ? 0xff00ff00 : menu ? 0xffff9900 : terrain ? 0xff0000ff : 0xffff0000);
         gui.fill(0, gui.guiHeight() - 16, 16, gui.guiHeight(), terrain ? 0xffffff00 : 0xff00ff00);
     }
 
@@ -49,6 +50,7 @@ public final class FrameProbe {
         if (!enabled) return;
         var screen = ClientView.screen(client);
         boolean terrain = screen instanceof LevelLoadingScreen;
+        DialogProbe.sample(client, screen);
         if (ClientScenario.singleFrame()) {
             checkFirstFrame(client, terrain ? "single-loading" : "single-world", 0xff0000);
         } else if (ClientScenario.cancelled() && screen instanceof TitleScreen) {

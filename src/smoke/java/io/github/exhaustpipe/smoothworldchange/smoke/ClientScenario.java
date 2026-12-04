@@ -34,7 +34,7 @@ import net.minecraft.resources.ResourceKey;
 
 /** Only installed in a disposable profile. Every dimension change goes through a vanilla server packet. */
 public final class ClientScenario {
-    private enum Step { START, OVERWORLD, SINGLE, NETHER, RAPID, DEATH, RESPAWN, DISCONNECT, MENU, CANCEL, CANCELLED, ERROR, DONE }
+    private enum Step { START, OVERWORLD, SINGLE, NETHER, DIALOG, DIALOG_CLOSED, RAPID, DEATH, RESPAWN, DISCONNECT, MENU, CANCEL, CANCELLED, ERROR, DONE }
     private static Step step = Step.START;
     private static long start;
     private static int readyTicks;
@@ -50,6 +50,8 @@ public final class ClientScenario {
         if (step == Step.RAPID) rapidDestinations.add(destination);
     }
 
+    static boolean dialogTest() { return step == Step.DIALOG; }
+    static boolean dialogClosed() { return step == Step.DIALOG_CLOSED; }
     static boolean singleFrame() { return step == Step.SINGLE; }
     static boolean cancelled() { return step == Step.CANCELLED; }
     static boolean errorScreen() { return step == Step.ERROR || step == Step.DONE; }
@@ -101,6 +103,26 @@ public final class ClientScenario {
             case NETHER -> {
                 if (readyTicks < 40 || client.level.dimension() != Level.NETHER) return;
                 if (!FrameProbe.observations.containsAll(Set.of("enter-first", "leave-first", "leave-endpoint"))) return;
+                next(Step.DIALOG);
+                var server = client.getSingleplayerServer();
+                server.execute(() -> {
+                    var source = server.createCommandSourceStack();
+                    server.getCommands().performPrefixedCommand(source, "execute as @a in minecraft:overworld run tp @s 0 85 0");
+                    server.getCommands().performPrefixedCommand(source, "dialog show @a {type:'minecraft:notice',title:'SWC Dialog',pause:false,inputs:[{type:'minecraft:text',key:'entry',label:'Type here'}]}");
+                });
+            }
+            case DIALOG -> {
+                if (!(screen instanceof net.minecraft.client.gui.screens.dialog.DialogScreen<?> dialog)) return;
+                DialogProbe.checkInput(dialog);
+                if (!FrameProbe.observations.containsAll(Set.of("dialog-first", "dialog-finished-open"))
+                        || !client.getConnection().hasClientLoaded()) return;
+                next(Step.DIALOG_CLOSED);
+                dialog.onClose();
+                // Vanilla may restore the now-ready terrain screen until its next tick.
+                client.renderFrame(true);
+            }
+            case DIALOG_CLOSED -> {
+                if (readyTicks < 5 || !FrameProbe.observations.contains("dialog-closed")) return;
                 next(Step.RAPID);
                 // Back-to-back on the server. The client handles both without waiting for either fade.
                 var server = client.getSingleplayerServer();
@@ -166,7 +188,7 @@ public final class ClientScenario {
                 if (!FrameProbe.observations.contains("error-screen")) return;
                 Files.createDirectories(FrameProbe.OUTPUT);
                 Files.writeString(FrameProbe.OUTPUT.resolve("PASS.txt"),
-                        "PASS integrated world, one-frame load, Nether, rapid End/Overworld packets, death/respawn, disconnect, cancel, connection failure\n"
+                        "PASS integrated world, one-frame load, Nether, server dialog with text input and held-open background fade, rapid End/Overworld packets, death/respawn, disconnect, cancel, connection failure\n"
                                 + "Terrain screens observed at tick boundaries: " + terrainEntries + "\nFramebuffer observations: " + FrameProbe.observations + "\n");
                 client.stop();
             }
