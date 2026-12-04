@@ -22,16 +22,32 @@ def resourceModules = [
     '26.3': ['2.1.0+83db0abb5d', '3.1.2+5d24f3835d']
 ][renderer]
 
+def modMenuVersion = ['26.1': '18.0.2', '26.2': '20.0.4', '26.3': '21.0.2'][renderer]
+def sodiumVersion = ['26.1': '0.8.9+mc26.1.1', '26.1.1': '0.8.9+mc26.1.1', '26.1.2': '0.9.2+mc26.1.2',
+                     '26.2': '0.9.2+mc26.2', '26.3': '0.9.3+mc26.3'][game]
+
 dependencies {
     include implementation("net.fabricmc.fabric-api:fabric-api-base:${resourceModules[0]}")
     include implementation("net.fabricmc.fabric-api:fabric-resource-loader-v1:${resourceModules[1]}")
+    compileOnly("maven.modrinth:modmenu:${modMenuVersion}") { transitive = false }
+    compileOnly("net.caffeinemc:sodium-fabric-api:${sodiumVersion}") { transitive = false }
     minecraft "com.mojang:minecraft:${game}"
     implementation 'net.fabricmc:fabric-loader:0.20.1'
     testImplementation 'org.junit.jupiter:junit-jupiter:5.13.4'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.13.4'
 }
 
-repositories { mavenCentral() }
+repositories {
+    mavenCentral()
+    exclusiveContent {
+        forRepository { maven { url = uri('https://api.modrinth.com/maven') } }
+        filter { includeGroup 'maven.modrinth' }
+    }
+    exclusiveContent {
+        forRepository { maven { url = uri('https://maven.caffeinemc.net/releases') } }
+        filter { includeGroup 'net.caffeinemc' }
+    }
+}
 
 def gui = renderer == '26.1' ? 'gui-26.1' : 'gui-26.2+'
 def gpu = renderer == '26.3' ? 'renderpearl' : 'blaze3d'

@@ -36,7 +36,7 @@ import net.minecraft.resources.ResourceKey;
 
 /** Only installed in a disposable profile. Every dimension change goes through a vanilla server packet. */
 public final class ClientScenario {
-    private enum Step { START, OVERWORLD, SINGLE, NETHER, DIALOG, DIALOG_CLOSED, RAPID, DIRECT, TELEPORT, DISABLED, DEATH, RESPAWN, IMMEDIATE_RESPAWN, DISCONNECT, MENU, CANCEL, CANCELLED, ERROR, DONE }
+    private enum Step { START, OVERWORLD, SINGLE, NETHER, DIALOG, DIALOG_CLOSED, RAPID, DIRECT, TELEPORT, RETURN, DEATH, RESPAWN, IMMEDIATE_RESPAWN, DISCONNECT, MENU, CANCEL, CANCELLED, ERROR, DONE }
     private static Step step = Step.START;
     private static long start;
     private static int readyTicks;
@@ -53,14 +53,14 @@ public final class ClientScenario {
     }
 
     public static boolean omitTerrainPresentation() {
-        return step == Step.DIRECT || step == Step.DISABLED || step == Step.IMMEDIATE_RESPAWN;
+        return step == Step.DIRECT || step == Step.RETURN || step == Step.IMMEDIATE_RESPAWN;
     }
 
     static boolean immediatelyRespawned(Minecraft client) {
         return step == Step.IMMEDIATE_RESPAWN && client.player != beforeDeath;
     }
     static boolean direct() { return step == Step.DIRECT; }
-    static boolean disabled() { return step == Step.DISABLED; }
+    static boolean returning() { return step == Step.RETURN; }
     static boolean teleport() { return step == Step.TELEPORT; }
     static boolean dialogTest() { return step == Step.DIALOG; }
     static boolean dialogClosed() { return step == Step.DIALOG_CLOSED; }
@@ -109,6 +109,12 @@ public final class ClientScenario {
             case SINGLE -> {
                 // Vulkan may complete readbacks after several catch-up ticks, especially on a software device.
                 if (readyTicks < 12 || !FrameProbe.observations.containsAll(Set.of("single-loading", "single-world"))) return;
+                if (FrameProbe.disabledRun()) {
+                    Files.createDirectories(FrameProbe.OUTPUT);
+                    Files.writeString(FrameProbe.OUTPUT.resolve("PASS.txt"), "PASS: master off, vanilla loading and world visible on their first frames");
+                    client.stop();
+                    return;
+                }
                 next(Step.NETHER);
                 client.getConnection().sendCommand("execute in minecraft:the_nether run tp @s 0 135 0");
             }
@@ -154,20 +160,18 @@ public final class ClientScenario {
             }
             case DIRECT -> {
                 if (readyTicks < 25 || !client.getConnection().hasClientLoaded() || client.level.dimension() != Level.NETHER
-                        || !FrameProbe.observations.containsAll(Set.of("direct-old", "direct-black", "direct-new"))) return;
+                        || !FrameProbe.observations.contains("direct-new")) return;
                 next(Step.TELEPORT);
                 client.getConnection().sendCommand("tp @s 32 135 0");
             }
             case TELEPORT -> {
                 if (!FrameProbe.observations.contains("same-world-teleport")) return;
-                SettingsProbe.setBlackEnabled(client, false);
-                next(Step.DISABLED);
+                next(Step.RETURN);
                 client.getConnection().sendCommand("execute in minecraft:overworld run tp @s 0 85 0");
             }
-            case DISABLED -> {
+            case RETURN -> {
                 if (readyTicks < 20 || !client.getConnection().hasClientLoaded() || client.level.dimension() != Level.OVERWORLD
-                        || !FrameProbe.observations.contains("direct-disabled")) return;
-                SettingsProbe.setBlackEnabled(client, true);
+                        || !FrameProbe.observations.contains("direct-return")) return;
                 next(Step.DEATH);
                 beforeDeath = client.player;
                 client.getConnection().sendCommand("kill @s");
@@ -226,7 +230,7 @@ public final class ClientScenario {
                 if (!FrameProbe.observations.contains("error-screen")) return;
                 Files.createDirectories(FrameProbe.OUTPUT);
                 Files.writeString(FrameProbe.OUTPUT.resolve("PASS.txt"),
-                        "PASS integrated world, one-frame load, Nether, server dialog with text input and held-open background fade, simulated screenless dimension change with real respawn packet, pure black midpoint, ordinary teleport, Accessibility settings and toggle-off, rapid End/Overworld packets, death/respawn, disconnect, cancel, connection failure\n"
+                        "PASS integrated world, one-frame load, Nether, server dialog with text input and held-open background fade, unmodified direct switch with real respawn packet, ordinary teleport, rapid End/Overworld packets, death/respawn, disconnect, cancel, connection failure\n"
                                 + "Terrain screens observed at tick boundaries: " + terrainEntries + "\nFramebuffer observations: " + FrameProbe.observations + "\n");
                 client.stop();
             }

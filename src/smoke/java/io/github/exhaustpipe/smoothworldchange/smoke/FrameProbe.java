@@ -43,6 +43,10 @@ public final class FrameProbe {
         gui.fill(0, gui.guiHeight() - 16, 16, gui.guiHeight(), terrain ? 0xffffff00 : 0xff00ff00);
     }
 
+    static boolean disabledRun() {
+        return "disabled".equals(System.getProperty("swc.smoke.mode"));
+    }
+
     static void start() {
         enabled = true;
     }
@@ -54,7 +58,7 @@ public final class FrameProbe {
         DialogProbe.sample(client, screen);
         DirectProbe.sample(client, screen);
         if (ClientScenario.singleFrame()) {
-            checkFirstFrame(client, terrain ? "single-loading" : "single-world", 0xff0000);
+            checkFirstFrame(client, terrain ? "single-loading" : "single-world", terrain && disabledRun() ? 0x0000ff : 0xff0000);
         } else if (ClientScenario.cancelled() && screen instanceof TitleScreen) {
             checkFirstFrame(client, "cancel-menu", 0xff9900);
         } else if (ClientScenario.errorScreen() && screen instanceof DisconnectedScreen) {
@@ -70,8 +74,8 @@ public final class FrameProbe {
         String label = transition;
         long elapsed = extractedAt - changedAt;
         if (elapsed > 800_000_000L && observations.contains(label + "-endpoint")) return;
-        long fading = elapsed - (terrain ? 80_000_000L : 0);
-        boolean middleFrame = fading > 105_000_000L && fading < 330_000_000L;
+        long fading = elapsed - (terrain ? 200_000_000L : 0);
+        boolean middleFrame = fading > 75_000_000L && fading < 225_000_000L;
         Screenshot.takeScreenshot(ClientView.target(client), image -> {
             try (image) {
                 int top = image.getPixel(5, 5);

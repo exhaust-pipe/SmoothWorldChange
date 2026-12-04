@@ -1,9 +1,10 @@
 {
   "options.smoothworldchange.title": "Smooth World Change",
-  "options.smoothworldchange.blackEnabled": "Fade through black on direct world changes",
-  "options.smoothworldchange.loadingFadeMs": "Loading screen fade",
-  "options.smoothworldchange.loadingHoldMs": "Short loading screen hold",
-  "options.smoothworldchange.blackOutMs": "Direct change: fade to black",
-  "options.smoothworldchange.blackInMs": "Direct change: fade from black",
-  "options.smoothworldchange.milliseconds": "%s ms"
+  "options.smoothworldchange.enabled": "Enable transitions",
+  "options.smoothworldchange.waitMs": "Short loading screen hold",
+  "options.smoothworldchange.transitionMs": "Transition duration",
+  "options.smoothworldchange.milliseconds": "%s ms",
+  "options.smoothworldchange.enabled.tooltip": "Fade into loading screens and back into the world.",
+  "options.smoothworldchange.waitMs.tooltip": "Keep the previous frame visible when a loading screen first appears.",
+  "options.smoothworldchange.transitionMs.tooltip": "Duration of each fade into or out of the loading screen."
 }

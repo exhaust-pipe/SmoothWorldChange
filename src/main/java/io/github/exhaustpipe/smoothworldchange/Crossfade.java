@@ -1,8 +1,9 @@
 package io.github.exhaustpipe.smoothworldchange;
 
-import static io.github.exhaustpipe.smoothworldchange.TransitionSettings.Timing.*;
+import static io.github.exhaustpipe.smoothworldchange.TransitionSettings.Timing.TRANSITION;
+import static io.github.exhaustpipe.smoothworldchange.TransitionSettings.Timing.WAIT;
 
-/** All times are monotonic nanoseconds. Only extracted frames advance the animation. */
+/** Advances only when a GUI frame is extracted. All times are monotonic nanoseconds. */
 final class Crossfade {
     enum Scene {
         OTHER, WORLD, CONNECTING, PREPARING, TERRAIN;
@@ -12,81 +13,43 @@ final class Crossfade {
         }
     }
 
-    record Layers(int snapshot, int black) {
-        static final Layers CLEAR = new Layers(0, 0);
-        static final Layers BLACK = new Layers(0, 255);
-    }
-
-    private enum Phase { IDLE, LOADING, TO_BLACK, FROM_BLACK }
-
     private Scene previous = Scene.OTHER;
-    private Phase phase = Phase.IDLE;
+    private boolean active;
     private long begin;
     private long duration;
-    private long revealDuration;
 
     Scene previous() {
         return previous;
     }
 
-    /** True requests a copy of the last presented composite, even during an interrupted fade. */
-    boolean advance(Scene scene, long now, boolean valid, boolean replacedLiveWorld, TransitionSettings settings) {
+    boolean advance(Scene scene, long now, boolean valid, TransitionSettings settings) {
         Scene source = previous;
         previous = scene;
-        if (!valid || scene == Scene.OTHER) {
+        if (!valid || scene == Scene.OTHER || !settings.enabled) {
             cancel();
             return false;
         }
-        if (!settings.blackEnabled && (phase == Phase.TO_BLACK || phase == Phase.FROM_BLACK)) cancel();
-        if (source != scene && (scene.loading() || (source.loading() && scene == Scene.WORLD))) {
-            duration = settings.nanos(LOADING_FADE);
-            long hold = scene.loading() ? settings.nanos(LOADING_HOLD) : 0;
-            phase = duration == 0 && hold == 0 ? Phase.IDLE : Phase.LOADING;
-            begin = now + hold;
-            return phase != Phase.IDLE;
-        }
-        if (source == Scene.WORLD && scene == Scene.WORLD && replacedLiveWorld) {
-            duration = settings.nanos(BLACK_OUT);
-            revealDuration = settings.nanos(BLACK_IN);
-            phase = settings.blackEnabled && (duration != 0 || revealDuration != 0) ? Phase.TO_BLACK : Phase.IDLE;
-            begin = now;
-            return phase == Phase.TO_BLACK && duration != 0;
-        }
-        return false;
+        if (scene == source || !(scene.loading() || (source.loading() && scene == Scene.WORLD))) return false;
+        long hold = scene.loading() ? settings.nanos(WAIT) : 0;
+        duration = settings.nanos(TRANSITION);
+        begin = now + hold;
+        active = hold != 0 || duration != 0;
+        return active;
     }
 
     void cancel() {
-        phase = Phase.IDLE;
+        active = false;
     }
 
-    Layers layers(long now) {
+    int opacity(long now) {
+        if (!active) return 0;
         long elapsed = now - begin;
-        return switch (phase) {
-            case IDLE -> Layers.CLEAR;
-            case LOADING, FROM_BLACK -> {
-                if (elapsed >= duration) {
-                    cancel();
-                    yield Layers.CLEAR;
-                }
-                int alpha = 255 - increasingAlpha(elapsed, duration);
-                yield phase == Phase.LOADING ? new Layers(alpha, 0) : new Layers(0, alpha);
-            }
-            case TO_BLACK -> {
-                if (elapsed >= duration) {
-                    // Preserve a fully black frame even if a slow GPU skipped over the midpoint.
-                    phase = Phase.FROM_BLACK;
-                    duration = revealDuration;
-                    begin = now;
-                    yield Layers.BLACK;
-                }
-                yield new Layers(255, increasingAlpha(elapsed, duration));
-            }
-        };
-    }
-
-    private static int increasingAlpha(long elapsed, long duration) {
-        if (elapsed <= 0) return 0;
+        if (elapsed < 0) return 255;
+        if (elapsed >= duration) {
+            cancel();
+            return 0;
+        }
         double t = (double) elapsed / duration;
-        return (int) Math.round(255 * t * t * (3 - 2 * t));
+        return (int) Math.round(255 * (1 - t * t * (3 - 2 * t)));
     }
 }

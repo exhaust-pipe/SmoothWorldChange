@@ -1,9 +1,10 @@
 {
   "options.smoothworldchange.title": "平滑世界切换",
-  "options.smoothworldchange.blackEnabled": "直接切换世界时淡入淡出黑屏",
-  "options.smoothworldchange.loadingFadeMs": "加载界面渐变时长",
-  "options.smoothworldchange.loadingHoldMs": "短加载防闪等待",
-  "options.smoothworldchange.blackOutMs": "直接切换时淡至黑屏",
-  "options.smoothworldchange.blackInMs": "直接切换时从黑屏淡出",
-  "options.smoothworldchange.milliseconds": "%s 毫秒"
+  "options.smoothworldchange.enabled": "启用过渡动画",
+  "options.smoothworldchange.waitMs": "短加载防闪等待",
+  "options.smoothworldchange.transitionMs": "过渡时长",
+  "options.smoothworldchange.milliseconds": "%s 毫秒",
+  "options.smoothworldchange.enabled.tooltip": "进入加载界面和返回世界时播放渐变。",
+  "options.smoothworldchange.waitMs.tooltip": "加载界面刚出现时保留上一帧的时间。",
+  "options.smoothworldchange.transitionMs.tooltip": "进入或离开加载界面时每次渐变的时间。"
 }

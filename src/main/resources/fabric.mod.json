@@ -3,10 +3,26 @@
   "id": "smoothworldchange",
   "version": "${modVersion}",
   "name": "Smooth World Change",
-  "description": "Smooths world transitions through the vanilla loading screen or a configurable fade to black.",
+  "description": "Crossfades the last displayed frame into and out of vanilla world loading screens.",
   "environment": "client",
   "license": "AGPL-3.0-only",
-  "contact": {"sources": "https://github.com/exhaust-pipe/SmoothWorldChange"},
-  "mixins": ["smoothworldchange.mixins.json"],
-  "depends": {"fabricloader": ">=0.20.1", "minecraft": "@minecraft@", "java": ">=25"}
+  "contact": {
+    "sources": "https://github.com/exhaust-pipe/SmoothWorldChange"
+  },
+  "mixins": [
+    "smoothworldchange.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "@minecraft@",
+    "java": ">=25"
+  },
+  "entrypoints": {
+    "modmenu": [
+      "io.github.exhaustpipe.smoothworldchange.ModMenuIntegration"
+    ],
+    "sodium:config_api_user": [
+      "io.github.exhaustpipe.smoothworldchange.SodiumIntegration"
+    ]
+  }
 }
